@@ -55,11 +55,13 @@ if __name__ == "__main__":
             spark.stop()
             sys.exit()
 
-    for table_name in BRONZE_FIT_TABLES:
+    for table_name in [*BRONZE_FIT_TABLES, "decode_errors"]:
         table_path = str(BRONZE_PATH / table_name)
 
         if DeltaTable.isDeltaTable(spark, table_path):
             DeltaTable.forPath(spark, table_path).delete(f"_export_sha256 = '{export_sha256}'")    
+
+    files_with_errors = 0
 
     for start in range(0, len(fit_files), BATCH_SIZE):
         batch_files = fit_files[start: start + BATCH_SIZE]
@@ -68,6 +70,9 @@ if __name__ == "__main__":
 
         for fit_file in batch_files:
             fit_rows = file_to_rows(fit_file, export_sha256 , loaded_at=load_time)
+
+            if "decode_errors" in fit_rows:
+                files_with_errors += 1
             
             for table_name, table_rows in fit_rows.items():
                 rows_by_table[table_name].extend(table_rows)
@@ -83,7 +88,8 @@ if __name__ == "__main__":
     log_row = {
         "export_sha256": export_sha256,
         "loaded_at": load_time,
-        "files_read": len(fit_files)
+        "files_read": len(fit_files),
+        "files_with_errors": files_with_errors
     }
 
     log_df = spark.createDataFrame([log_row])

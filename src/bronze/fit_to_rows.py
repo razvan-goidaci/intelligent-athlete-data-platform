@@ -73,6 +73,15 @@ def file_to_rows(path, export_sha256, loaded_at):
     if file_type not in RETAINED_FILE_TYPES:
         return rows
 
+    for error in errors:
+        rows["decode_errors"].append({
+            "error": str(error),
+            "_source_path": str(path.relative_to("data/raw")),
+            "_file_type": str(file_type),
+            "_loaded_at": loaded_at,
+            "_export_sha256": export_sha256
+        })
+
     for index, mesg_num, message in messages_in_order:
 
         if mesg_num not in Profile["messages"]:
