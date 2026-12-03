@@ -61,7 +61,7 @@ Bronze parses FIT files with Garmin's official Python SDK, `garmin-fit-sdk`, rat
 - **Not changed:** the existing verification scripts keep using `fitparse`. Their results are already recorded in `docs/recon.md`.
 - **Cross-check (done, 25 November 2026):** `src/recon/check_sdk_message_counts.py` decodes every FIT file with `garmin-fit-sdk` 21.221.0, using the decoder options below, and counts messages per type in the 10,777 retained files. Every count matches `fitparse`: the core counts in `docs/recon.md` (`record` 2,682,496, `session` 740, `lap` 3,942, `monitoring` 1,717,174, `stress_level` 1,458,399, `activity` 740), and every other message type, including those `fitparse` reports as `unknown_*` (for example `hrv_value` 92,056, `sleep_level` 21,190, `respiration_rate` 1,466,586). The two parsers find the same messages; the SDK adds the official names.
 - **Limit of the cross-check:** equal counts do not show equal values. Some values differ by design: for messages `fitparse` does not know, it returns raw integers, while the SDK applies the profile's scale and offset. Values are checked by the Bronze verification step instead.
-- **Requirement for the Bronze load:** the count check did not inspect the decoder's `errors`. The Bronze load must record decode errors per file, as a data-quality signal.
+- **Requirement for the Bronze load:** the count check did not inspect the decoder's `errors`. The Bronze load must record decode errors per file, as a data-quality signal. Implemented: see "Decode errors".
 
 ### Decoder options
 
@@ -164,7 +164,48 @@ Every FIT table gets these columns, added by the pipeline. The lineage columns f
 
 ### Loading the same export twice
 
-Before loading, the pipeline checks whether the export's `_export_sha256` is already in Bronze. If it is, the export is skipped. Reloading an identical ZIP adds no information, and skipping it keeps the row key unique. Running the pipeline twice on the same input therefore changes nothing (the load is idempotent).
+Before loading, the pipeline checks whether the export's hash is already in the load log (see below). If it is, the export is skipped. Reloading an identical ZIP adds no information, and skipping it keeps the row key unique. Running the pipeline twice on the same input therefore changes nothing (the load is idempotent).
+
+### Load log
+
+`load_log` is a Delta table with one row per completed load.
+
+| Column | Holds |
+|---|---|
+| `export_sha256` | The SHA-256 hash of the export ZIP. |
+| `loaded_at` | When the load started, the same value as `_loaded_at` in the rows it wrote. |
+| `files_read` | The number of FIT files the load opened. This counts every file in the export, including files of excluded types, which are opened to read their type and then produce no rows. |
+| `files_with_errors` | The number of retained files whose decoding reported an error. See "Decode errors". |
+
+- **Why a separate log rather than checking the data tables:** the hash appears in the data tables as soon as the first batch is written. If a load fails halfway, a check on the data tables would find the hash and skip the export from then on, leaving Bronze incomplete without any error. The log row is written only after the last batch, so it means "this load finished".
+- **Name:** the table is not named `_load_log`, because Spark treats paths starting with `_` as hidden.
+
+### Recovering from a failed load
+
+If the export's hash is not in the load log, the export has never been fully loaded. Before loading, the pipeline therefore deletes every row with that hash from every Bronze FIT table and from `decode_errors`. These can only be rows left by a failed load. Rows from other exports are not touched.
+
+Tested on a sample by interrupting a load after two batches and running it again: the second run deleted the 33,722 `record` rows written by the interrupted run, and the final counts matched an uninterrupted load. Without the cleanup, those rows would have been loaded twice.
+
+### Batches
+
+The load reads FIT files in batches of 1,000 and appends each batch to the Delta tables before reading the next. Holding all rows in memory at once (about 7.9 million messages as Python dictionaries) risks running out of memory.
+
+- `append` adds rows and never replaces them, so a batch cannot overwrite earlier batches or earlier exports. With `mergeSchema`, a later batch can add a column that earlier batches did not have, such as cycling power fields. It cannot change a column's type, which is why enum values are stored as text.
+- **Batch size:** each write splits every table into one Parquet file per processor core. Small batches would leave thousands of small files per table, which slows every later read (the small files problem). 1,000 files per batch gives about 26 batches.
+
+### Decode errors
+
+The SDK returns decode errors next to the messages. It stops at the first error and keeps the messages it decoded before it, so a damaged file yields its first part only.
+
+- **Problem:** without a record of the error, a damaged file looks like complete data. In a sample of 17 activity files from this export, 12 store `session` and `activity` at the start of the file and 5 at the end, so a damaged file can have a complete summary but only part of its `record` time series.
+- **Options:** (A) a `decode_errors` table with one row per error; (B) the same table, plus a `files_with_errors` count in the load log.
+- **Decision:** B. A table is only created when it has rows, so with A a load without errors leaves no trace, and "no errors" cannot be told apart from "not checked". The count records a zero explicitly.
+- **`decode_errors` columns:** `error` (the error message as text), `_source_path`, `_file_type`, `_loaded_at` and `_export_sha256`. There is no `_message_index`, because an error belongs to a file. Only retained files are recorded.
+- **Tested** on a copy of an activity file cut to 60% of its length, outside the export: one error row, and the messages before the cut were kept.
+
+### FIT load result
+
+The first full load (3 December 2026) read all 25,148 FIT files in 11 minutes and loaded the 10,777 retained files with no decode errors. Every table count that can be compared with `docs/recon.md` matches exactly: `record` 2,682,496, `monitoring` 1,717,174, `respiration_rate` 1,466,586, `stress_level` 1,458,399, `hrv_value` 92,056, `sleep_level` 21,190, `lap` 3,942, `session` 740, `activity` 740, `file_id` 10,777, `sleep_assessment` 1,025, `hrv_status_summary` 1,019. The counts for `device_info` (225,320), `event` (236,033) and `timestamp_correlation` (13,482) are not recorded elsewhere and are checked in Bronze verification.
 
 ### Loading a newer export
 
