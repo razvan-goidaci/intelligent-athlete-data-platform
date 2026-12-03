@@ -39,6 +39,12 @@ def field_types_for(mesg_num):
 
     return field_types
 
+FIELD_TYPES = {
+    mesg_num: field_types_for(mesg_num)
+    for mesg_num, mesg_info in Profile["messages"].items()
+    if mesg_info["name"] in BRONZE_FIT_TABLES
+}
+
 def file_to_rows(path, export_sha256, loaded_at):
     """Return {table_name: [row, row, ...]} for one FIT file."""
     messages_in_order = []
@@ -77,7 +83,7 @@ def file_to_rows(path, export_sha256, loaded_at):
         if table_name not in BRONZE_FIT_TABLES:
             continue
 
-        field_types = field_types_for(mesg_num)
+        field_types = FIELD_TYPES[mesg_num]
         defined_fields = {}
 
         for field_name, value in message.items():
@@ -110,5 +116,3 @@ if __name__ == "__main__":
     
     for table, table_rows in sorted(rows.items()):
         print(table, sorted(table_rows[0].keys()))
-
-    print(field_types_for(0))
