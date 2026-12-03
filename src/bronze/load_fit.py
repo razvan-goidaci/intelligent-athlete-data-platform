@@ -11,7 +11,7 @@ from pyspark.sql import SparkSession
 from fit_to_rows import file_to_rows, BRONZE_FIT_TABLES
 
 
-BATCH_SIZE = 100
+BATCH_SIZE = 1000
 FIT_DIR = Path("data/raw/fit")
 BRONZE_PATH = Path("data/bronze")
 EXPORT_ZIP = Path("data/raw/GarminExport.zip")
@@ -42,7 +42,7 @@ if __name__ == "__main__":
 
     spark = create_spark()
     load_time = datetime.now(timezone.utc)
-    fit_files = sorted(FIT_DIR.glob("*.fit"))[::50]
+    fit_files = sorted(FIT_DIR.glob("*.fit"))
     export_sha256 = file_sha256(EXPORT_ZIP)
 
     if DeltaTable.isDeltaTable(spark, LOAD_LOG_PATH):
