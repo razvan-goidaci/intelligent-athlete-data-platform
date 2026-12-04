@@ -20,6 +20,11 @@ NUMERIC_PROFILE_TYPES = {
     "left_right_balance_100",
 }
 
+NAME_TO_NUMBER = {
+    profile_type: {name: number for number, name in Profile["types"][profile_type].items()}
+    for profile_type in NUMERIC_PROFILE_TYPES
+}
+
 RETAINED_FILE_TYPES = {
     "activity",
     "monitoring_b",
@@ -101,6 +106,10 @@ def file_to_rows(path, export_sha256, loaded_at):
 
                 if field_type in Profile["types"] and field_type not in NUMERIC_PROFILE_TYPES and isinstance(value,int):
                     defined_fields[field_name] = str(value)
+
+                elif field_type in NUMERIC_PROFILE_TYPES and isinstance(value,str):
+                    defined_fields[field_name] = NAME_TO_NUMBER[field_type][value]
+
                 else:
                     defined_fields[field_name] = value
 
