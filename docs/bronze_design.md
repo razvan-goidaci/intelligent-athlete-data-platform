@@ -84,6 +84,7 @@ The option names were confirmed against `garmin-fit-sdk` 21.221.0, the pinned ve
 - **Decision:** for every field whose profile type is an enum, a value the SDK left as a number is stored as text, so 38 becomes `"38"`. The column then always holds text. A purely numeric value means a code the profile does not name.
 - **Why this is decoding, not transforming:** the stored text is exactly the code the device wrote.
 - **Which fields count as enums:** a field counts as an enum when its profile type is listed in the profile's types. Five listed types are excluded, because they are numbers with only one or two named special values: `date_time`, `local_date_time`, `message_index`, `left_right_balance` and `left_right_balance_100`. Their values stay numbers. Sub-fields such as `garmin_product` are checked by their own type.
+- **Numeric types keep their numbers:** `convert_types_to_strings` also replaces the named special values of these five types, for example `left_right_balance` 128 becomes `"right"`. For these types, a value the SDK returned as a name is turned back into its number from the profile, so 128 is stored. The column then always holds numbers, and the stored number is exactly what the device wrote. This was found in Bronze verification (see below).
 - **Result:** after the change, the same sample has no field with mixed types. The full load is checked again in Bronze verification.
 
 ## FIT tables
@@ -220,3 +221,21 @@ The first full load of the whole export (4 December 2026) read 25,320 files (25,
 A newer export does not replace an older one: all exports are kept. A newer Garmin export is not guaranteed to contain everything an older one did. Part of an export can be missing, as happened with an earlier export of this dataset. An activity deleted in Garmin Connect would also be expected to be missing from later exports, although this has not been tested. Deleting an older export could therefore lose data permanently, while keeping it costs only disk space.
 
 Successive exports overlap, so the same data can appear more than once in Bronze. Removing duplicates across exports is a Silver task.
+
+## Verification
+
+The full load of the export was verified on 4 December 2026. The checks were run again after the fix below, on the reloaded data, with the same results.
+
+| Check | Method | Result |
+|---|---|---|
+| No FIT messages lost or duplicated | Count every message type in the retained files with `src/recon/check_sdk_message_counts.py`, which decodes the files without the Bronze row building, filters, Spark or Delta, and compare with each Bronze FIT table. These SDK counts matched `fitparse` for every message type on 25 November. | All 15 FIT tables match exactly. |
+| No JSON records lost or duplicated | Compare each JSON table with the record counts from reconnaissance. | All 6 JSON tables match exactly. |
+| Row key unique | `src/bronze/verify_bronze.py`: in every table, the number of rows equals the number of distinct keys (`_export_sha256`, `_source_path`, and `_message_index` for FIT or `_record_index` for JSON). | All 21 tables: no duplicate keys. |
+| Loading the same export again changes nothing | Run `src/bronze/load_bronze.py` a second time. | The export is recognised as loaded and skipped. |
+| Interrupted load leaves no partial data | Interrupt a sample load after two batches, then run it again (3 December). | The rows of the interrupted run were deleted and the final counts matched an uninterrupted load. |
+| No column mixes types | Decode every retained FIT file and record the Python type of each field's values. JSON fields were checked the same way before loading. | First run: 1 of 477 FIT fields mixed. `record.left_right_balance` held numbers and, in 110 rows, the name `"right"` for the value 128, and Spark had silently stored the column as text. Fixed by turning names of numeric types back into numbers (see "Enum values are stored as text"), then reloaded. Second run: 0 of 477; the column is numeric again, with the same 43,189 values. |
+| Decode errors are recorded | Load a truncated copy of an activity file (3 December). | One `decode_errors` row; the messages before the damage were kept. |
+
+**Not verified:** values. The checks above show that every message and record arrived exactly once, not that each value equals what the device wrote. The parser cross-check compared counts only. Comparing values for a few files with an independent decoder, such as Garmin's FitCSVTool, is parked as a possible later check.
+
+**`files_read` in the load log** counts every file opened, including files outside the retained scope (25,320 for this export), not the files that produced rows (10,777 FIT and 42 JSON). This is documented rather than changed: the number of loaded FIT files can be read from `file_id`, which has one row per loaded file.

@@ -33,6 +33,7 @@ Place the export at `data/raw/GarminExport.zip`, then run scripts from the repos
 | `src/bronze/fit_to_rows.py` | Turns one FIT file into Bronze rows per table, with lineage columns | Used by `load_bronze.py` |
 | `src/bronze/json_to_rows.py` | Turns one JSON file into Bronze rows for its table, with lineage columns | Used by `load_bronze.py` |
 | `src/bronze/load_bronze.py` | Loads one export (FIT and JSON) into Delta tables, skips exports already loaded, and logs each load | `data/bronze/<table>/` |
+| `src/bronze/verify_bronze.py` | Checks that the row key is unique in every Bronze table | Printed report |
 
 ### Reconnaissance
 
