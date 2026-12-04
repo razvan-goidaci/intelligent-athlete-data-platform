@@ -134,6 +134,10 @@ Each JSON table holds one kind of record. A row is one element of the file's arr
 - **Performance rows:** every VO2 Max record carries an `activityId` that exists in `summarizedActivities`, so a VO2 Max row is most likely one value computed from one activity. Max MET records come in two categories, `CYCLING` and `GENERIC`, and most repeated dates hold one record of each. Fitness age has one record per date. These are inferences from the record structure, not documented by Garmin.
 - **`summarizedActivities`:** the records are not at the top level of the file but in the array under the key `summarizedActivitiesExport`.
 - **Data observations for Silver:** some sleep records have no `calendarDate`, and some Max MET dates have more than one record. Bronze keeps these as they are.
+- **Table from file name:** the JSON files say nothing about their family inside, so each file is assigned to a table by a pattern in its name (for example `UDSFile_` for `daily_wellness`), the same patterns used in reconnaissance. A file that matches no pattern is outside the retained scope and is not loaded.
+- **Empty objects are not loaded:** a field whose value is an empty object (`{}`) is left out of the row. Parquet, the file format under Delta, cannot store a struct with no fields. No value is lost, because an empty object holds none. `summarizedDiveInfo` is empty in all 748 activities, so `summarized_activities` has no such column. `allDayStress` is empty in 76 wellness records, which therefore have null in that column; both mean that no data was recorded.
+- **Nested objects as structs:** PySpark turns a nested Python dictionary into a map by default, a set of key-value pairs that must all share one value type. With `spark.sql.pyspark.inferNestedDictAsStruct.enabled`, it becomes a struct instead: named fields, each with its own type, matching the JSON.
+- **Checked before loading:** in every JSON table, including nested fields, no field holds values of different types, and no field is null in every record.
 
 ### JSON lineage columns
 
@@ -174,8 +178,10 @@ Before loading, the pipeline checks whether the export's hash is already in the 
 |---|---|
 | `export_sha256` | The SHA-256 hash of the export ZIP. |
 | `loaded_at` | When the load started, the same value as `_loaded_at` in the rows it wrote. |
-| `files_read` | The number of FIT files the load opened. This counts every file in the export, including files of excluded types, which are opened to read their type and then produce no rows. |
-| `files_with_errors` | The number of retained files whose decoding reported an error. See "Decode errors". |
+| `files_read` | The number of FIT and JSON files the load opened. This counts every file in the export folders, including files outside the retained scope, which are opened and then produce no rows. |
+| `fit_files_with_errors` | The number of retained FIT files whose decoding reported an error. See "Decode errors". |
+
+**One load per export:** `src/bronze/load_bronze.py` loads the FIT files, then the JSON files, and writes the log row only after both are done. The export ZIP is the unit that is loaded, so one log row means the whole export is in Bronze. The cleanup after a failed load covers every FIT table, every JSON table and `decode_errors`. JSON is loaded in one write per table rather than in batches, because it is about 3,700 records.
 
 - **Why a separate log rather than checking the data tables:** the hash appears in the data tables as soon as the first batch is written. If a load fails halfway, a check on the data tables would find the hash and skip the export from then on, leaving Bronze incomplete without any error. The log row is written only after the last batch, so it means "this load finished".
 - **Name:** the table is not named `_load_log`, because Spark treats paths starting with `_` as hidden.
@@ -198,14 +204,16 @@ The load reads FIT files in batches of 1,000 and appends each batch to the Delta
 The SDK returns decode errors next to the messages. It stops at the first error and keeps the messages it decoded before it, so a damaged file yields its first part only.
 
 - **Problem:** without a record of the error, a damaged file looks like complete data. In a sample of 17 activity files from this export, 12 store `session` and `activity` at the start of the file and 5 at the end, so a damaged file can have a complete summary but only part of its `record` time series.
-- **Options:** (A) a `decode_errors` table with one row per error; (B) the same table, plus a `files_with_errors` count in the load log.
+- **Options:** (A) a `decode_errors` table with one row per error; (B) the same table, plus a count of files with errors in the load log (`fit_files_with_errors`).
 - **Decision:** B. A table is only created when it has rows, so with A a load without errors leaves no trace, and "no errors" cannot be told apart from "not checked". The count records a zero explicitly.
 - **`decode_errors` columns:** `error` (the error message as text), `_source_path`, `_file_type`, `_loaded_at` and `_export_sha256`. There is no `_message_index`, because an error belongs to a file. Only retained files are recorded.
 - **Tested** on a copy of an activity file cut to 60% of its length, outside the export: one error row, and the messages before the cut were kept.
 
-### FIT load result
+### Load results
 
-The first full load (3 December 2026) read all 25,148 FIT files in 11 minutes and loaded the 10,777 retained files with no decode errors. Every table count that can be compared with `docs/recon.md` matches exactly: `record` 2,682,496, `monitoring` 1,717,174, `respiration_rate` 1,466,586, `stress_level` 1,458,399, `hrv_value` 92,056, `sleep_level` 21,190, `lap` 3,942, `session` 740, `activity` 740, `file_id` 10,777, `sleep_assessment` 1,025, `hrv_status_summary` 1,019. The counts for `device_info` (225,320), `event` (236,033) and `timestamp_correlation` (13,482) are not recorded elsewhere and are checked in Bronze verification.
+The first full FIT load (3 December 2026) read all 25,148 FIT files in 11 minutes and loaded the 10,777 retained files with no decode errors. Every table count that can be compared with `docs/recon.md` matches exactly: `record` 2,682,496, `monitoring` 1,717,174, `respiration_rate` 1,466,586, `stress_level` 1,458,399, `hrv_value` 92,056, `sleep_level` 21,190, `lap` 3,942, `session` 740, `activity` 740, `file_id` 10,777, `sleep_assessment` 1,025, `hrv_status_summary` 1,019. The counts for `device_info` (225,320), `event` (236,033) and `timestamp_correlation` (13,482) are not recorded elsewhere and are checked in Bronze verification.
+
+The first full load of the whole export (4 December 2026) read 25,320 files (25,148 FIT and 172 JSON) in 11 minutes, with no FIT decode errors. Every FIT table count is identical to the 3 December load. The JSON table counts match the record counts found in reconnaissance: `daily_wellness` 1,106, `sleep` 1,003, `summarized_activities` 748, `max_met` 429, `fitness_age` 358 and `vo2_max` 32.
 
 ### Loading a newer export
 
