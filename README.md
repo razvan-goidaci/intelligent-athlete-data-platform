@@ -51,3 +51,4 @@ Place the export at `data/raw/GarminExport.zip`, then run scripts from the repos
 - [Reconnaissance findings](docs/recon.md)
 - [Data dictionary](docs/data_dictionary.md)
 - [Bronze layer design](docs/bronze_design.md)
+- [Silver layer design](docs/silver_design.md)
