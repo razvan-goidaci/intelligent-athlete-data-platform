@@ -55,6 +55,12 @@ Monitoring, stress, respiration, sleep and HRV are not activities. Their offset 
 - **Assigning a reading to a day:** a reading belongs to the wellness day whose UTC window, from `wellnessStartTimeGmt` to `wellnessEndTimeGmt`, contains the reading's UTC time. Matching on the UTC window avoids needing the local date before the offset is known.
 - **Other sources considered:** `timestamp_correlation` exists only in HRV files and 493 activity files, and in no monitoring or sleep file. Every monitoring file contains a `monitoring_info` message with its own local timestamp, but Bronze does not load that message, so using it would mean widening Bronze and reloading.
 - **Trade-off accepted:** a single offset per day is wrong for part of a day on which the offset changes: travel days and the two summer-time switches each year. Durations are unaffected, because they come from UTC times. Only the day a few hours of readings are assigned to can be wrong, on a few days a year. The coach reasons mainly about amounts and quality (how much was slept, how much was trained), not exact clock times, so this error is accepted to keep Silver simple.
+- **A reading in no window:** its offset, local time and local date stay null, and the problem is logged in the quality table (`no_offset`).
+- **A reading in two windows:** it is assigned to the earlier day, and the overlap is logged in the quality table.
+
+### Reconstructed times
+
+`monitoring` rows whose time Silver rebuilds from `timestamp_16` are marked in a `time_source` column: `device` for a full timestamp written by the watch, `reconstructed` for a time calculated in Silver.
 
 ## Decision: duplicates
 
@@ -84,13 +90,13 @@ In `monitoring`, after removing fully identical copies, 356,554 rows remain. Of 
 
 1. **Fully identical copies:** one is kept.
 2. **Same time, different `activity_type`:** both are kept. In monitoring, the watch writes one row per movement type (`walking`, `running`, `generic`) at the same moment, each holding its own totals. These are separate tallies, not copies.
-3. **Same time and type, different values:** the copy from the file written later is kept, and the number of such conflicts is recorded as a data-quality result.
+3. **Same time and type, different values:** the copy from the file written later is kept, and each conflict is logged in the quality table. "Written later" means the later `file_id.time_created`, joined through `_source_path`. If two files have the same `time_created`, the one with the larger `_source_path` is kept, so every rebuild makes the same choice.
 
 The rules apply to monitoring rows with reconstructed `timestamp_16` times as well, once Silver has rebuilt those times.
 
 ## Decision: missing values
 
-Silver **never fills gaps**. A missing value stays null, and a column records why it is missing.
+Silver **never fills gaps**. A missing value stays null, and the reason is logged in the quality table (see "Decision: data-quality results"). The tables themselves have no reason columns.
 
 - **Why:** every value in Silver is then a measured value, which matters for a thesis about data quality. A filled value cannot later be told apart from a real one, the same reason heart-rate merging is off in Bronze.
 - **Where filling happens:** in Gold, where each use can choose and document its own method.
@@ -100,9 +106,95 @@ Silver **never fills gaps**. A missing value stays null, and a column records wh
 
 `summarizedActivities` is the **master list of activities**: 748 activities. FIT details are attached to the 740 that have a FIT file.
 
-- **Link:** exact start time first, `beginTimestamp` against `session.start_time`, which matches 739 of 740 FIT activities. A small tolerance is used only for activities still unmatched, and each FIT file is linked to at most one activity. With this rule, all 740 FIT activities are linked, including one that starts 13 seconds apart.
+- **Link:** exact start time first, `beginTimestamp` against `session.start_time`, which matches 739 of 740 FIT activities. A tolerance of 60 seconds is used only for activities still unmatched, and each FIT file is linked to at most one activity. With this rule, all 740 FIT activities are linked, including one that starts 13 seconds apart. Because no two activities overlap in time, a 60-second window cannot link a FIT file to the wrong activity.
 - **Activities without FIT:** 8 activities have no FIT file. Seven, in March 2025, have no manufacturer and fall on the days of the 7 GPX files in the export; they are full indoor-length sessions of 85 to 105 minutes. The athlete believes they were manually imported from an indoor-training app, which fits the evidence but is not confirmed. The eighth is a July 2026 road ride recorded on the Edge head unit, whose FIT file is missing for an unknown reason.
 - **Why this list:** all 8 are real workouts. With FIT as the master list they would disappear, and training load on those days would be too low. It also matches the time decision, which takes activity offsets from `summarizedActivities`.
+
+## Decision: sleep
+
+Sleep data comes at three grains and becomes three tables: nights, sleep-stage intervals and naps.
+
+### Nights
+
+The JSON `sleep` file is the source of nights: one row per dated night, including its `sleepScores`.
+
+The FIT `sleep_assessment` message is **not used**. Counted in the current export:
+
+| Fact | Value |
+|---|---:|
+| `sleep_assessment` rows | 1,025, exactly one per sleep file |
+| Timestamp in `sleep_assessment` | none |
+| Distinct nights the sleep files cover (by UTC end date) | 989 |
+| Dates with more than one sleep file | 22 (36 extra files) |
+| Pairs of sleep files with overlapping sleep windows | 55 |
+| JSON nights with `sleepScores` | 989 |
+
+The assessment is one per file, not one per night, and can only be placed in time through the `sleep_level` rows of its file. Its fields are almost the same scores that JSON `sleepScores` already holds for every dated night. Keeping it would need duplicate removal and linking for values the night already has.
+
+**General rule:** when FIT and JSON describe the same thing at the same grain, Silver uses one as the main source and keeps the second only where it adds something: items the first does not cover, or fields and finer detail the first lacks. This is why activities keep both sources and sleep nights do not. Disagreements between the two sources remain candidate quality checks.
+
+### Undated sleep records
+
+14 of the 1,003 JSON sleep records have no `calendarDate`:
+
+- **11** hold no date, no times and no sleep values, only a `retro` flag of unknown meaning. They are placeholders: left out of Silver and logged in the quality table.
+- **3** hold no night, but one nap each. They are left out of `sleep_nights`, and their naps go to `sleep_naps`.
+
+### Naps
+
+The JSON sleep records contain 60 naps in their `napList`: 57 inside 54 dated nights and 3 in undated records. A nap has only four fields (duration, GMT start, GMT end, calendar date), and one night can hold several naps, so naps are a separate grain and a separate table. Each nap gets the same time model as other readings: UTC moment plus the offset of the wellness day it falls in.
+
+### Sleep-stage intervals
+
+`sleep_level` becomes `sleep_levels`, one row per interval. Because some nights were recorded in more than one sleep file, the duplicate rules apply to it as well.
+
+## Decision: Silver tables
+
+Silver keeps each source at its own grain. It cleans, standardizes, checks and links rows, but does not aggregate, combine different subjects into one table, fill values or compute features; those belong in Gold. Two sources are merged only when they describe the same thing at the same grain.
+
+| Table | One row = | From Bronze |
+|---|---|---|
+| `activities` | one activity | `summarized_activities`, with `session` attached by start time |
+| `activity_laps` | one lap | `lap`, linked to its activity |
+| `activity_records` | one sample during an activity | `record`, linked to its activity |
+| `monitoring` | one reading at one moment for one `activity_type` | `monitoring` |
+| `stress` | one stress reading | `stress_level` |
+| `respiration` | one respiration reading | `respiration_rate` |
+| `sleep_nights` | one night | `sleep` (dated records) |
+| `sleep_levels` | one sleep-stage interval | `sleep_level` |
+| `sleep_naps` | one nap | `napList` inside `sleep` |
+| `hrv_values` | one HRV reading | `hrv_value` |
+| `hrv_summaries` | one nightly HRV summary | `hrv_status_summary` |
+| `daily_wellness` | one day | `daily_wellness` |
+| `vo2_max` | one estimate | `vo2_max` |
+| `max_met` | one estimate | `max_met` |
+| `fitness_age` | one record | `fitness_age` |
+| `quality_issues` | one problem found in one field of one source row | written by the Silver build |
+
+The grain of `vo2_max`, `max_met` and `fitness_age` is provisional and is checked against their columns when they are built.
+
+**Used while building, not copied:** `file_id`, for choosing the copy from the file written later.
+
+**Not used:** `device_info` (its only use, device priority, is parked), `event`, `activity` (its `local_timestamp` is only needed for the parked offset cross-check), `timestamp_correlation` (not needed for the time model) and `sleep_assessment` (see "Decision: sleep").
+
+Stress and respiration are not merged into `monitoring`: they are readings at their own times, and merging them would create a table at no single grain, mostly null.
+
+## Decision: data-quality results
+
+Every problem Silver finds is logged as one row in `quality_issues`. This is the input for the data-quality report and for RQ1 (which problems occur, and how often). A separate table is used because a dropped copy no longer exists in any Silver table, and because the report can then count problems in one place instead of searching every table.
+
+| Column | Meaning |
+|---|---|
+| `table_name` | Silver table the problem belongs to |
+| `source_path`, `source_index` | the Bronze row: `_source_path` and `_message_index` or `_record_index` |
+| `column_name` | field with the problem |
+| `issue_type` | from a fixed list, for example `missed_reading`, `no_valid_reading`, `not_recorded`, `duplicate_identical`, `duplicate_conflict`, `impossible_value`, `no_offset`, `offset_overlap`, `placeholder_record` |
+| `action` | what Silver did, from a fixed list, for example `set_null`, `dropped`, `kept_later_file`, `stored_as_status`, `assigned_earlier_day` |
+| `original_value` | the value as it was in Bronze, stored as text |
+| `event_time_utc` | the UTC time of the source row, so problems can be counted over time |
+| `export_sha256` | the export the row came from |
+
+The fixed lists are completed while building; every value added is documented here.
 
 ## Notes for later layers
 
@@ -114,9 +206,4 @@ Silver **never fills gaps**. A missing value stays null, and a column records wh
 - **Offset cross-check:** compare the `summarizedActivities` offset with the FIT `activity.local_timestamp` offset as a quality check.
 - **Device priority for conflicts:** for monitoring conflicts, prefer the more relevant device instead of the later file, if conflicting copies turn out to come from different devices.
 - **Session totals against records:** a damaged file can have a complete `session` but only part of its `record` rows; comparing the two is a candidate quality check.
-
-## Still to decide when building
-
-- The list of Silver tables and the grain of each.
-- The values allowed in the missing-reason column.
-- How a reconstructed time is marked.
+- **FIT against JSON sleep scores:** compare `sleep_assessment` with JSON `sleepScores` as a cross-source quality check.
