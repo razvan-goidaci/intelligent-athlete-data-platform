@@ -4,9 +4,10 @@ from collections import defaultdict
 import hashlib
 import sys
 
-from delta import configure_spark_with_delta_pip
 from delta.tables import DeltaTable
-from pyspark.sql import SparkSession
+
+sys.path.insert(0, "src")
+from spark_session import create_spark
 
 from fit_to_rows import file_to_rows, BRONZE_FIT_TABLES
 from json_to_rows import json_to_rows, JSON_TABLE_PATTERNS
@@ -25,20 +26,6 @@ def file_sha256(path):
         digest = hashlib.file_digest(file, "sha256")
 
     return digest.hexdigest()
-
-def create_spark():
-    """Start a local Spark session with Delta Lake enabled."""
-    builder = (
-        SparkSession.builder
-        .appName("bronze")
-        .master("local[*]")
-        .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-        .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-        .config("spark.sql.pyspark.inferNestedDictAsStruct.enabled", "true")
-    )
-    spark = configure_spark_with_delta_pip(builder).getOrCreate()
-    spark.sparkContext.setLogLevel("ERROR")
-    return spark
 
 def append_tables(spark, rows_by_table):
     """Append each table's rows to its Bronze Delta table.""" 

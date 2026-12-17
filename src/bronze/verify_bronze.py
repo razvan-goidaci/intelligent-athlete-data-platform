@@ -1,6 +1,11 @@
+import sys
+
+sys.path.insert(0, "src")
+from spark_session import create_spark
+
 from fit_to_rows import BRONZE_FIT_TABLES
 from json_to_rows import JSON_TABLE_PATTERNS
-from load_bronze import create_spark, BRONZE_PATH
+from load_bronze import BRONZE_PATH
 
 if __name__ == "__main__":
     spark = create_spark()

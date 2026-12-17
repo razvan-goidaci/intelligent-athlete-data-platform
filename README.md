@@ -20,6 +20,7 @@ pip install -r requirements.txt
 ```text
 src/
 ├── bronze/   the pipeline's Bronze layer: raw export to Delta tables
+├── silver/   the pipeline's Silver layer: cleaned tables built from Bronze
 └── recon/    finished investigations behind docs/recon.md, kept to reproduce its results
 ```
 
@@ -29,11 +30,21 @@ Place the export at `data/raw/GarminExport.zip`, then run scripts from the repos
 
 | Script | Purpose | Output |
 |---|---|---|
+| `src/spark_session.py` | Starts the local Spark session with Delta Lake, shared by all layers | Imported by other scripts |
 | `src/bronze/extract_files.py` | Extracts the export, including nested ZIPs, into `data/raw/<extension>/` | Raw files by type |
 | `src/bronze/fit_to_rows.py` | Turns one FIT file into Bronze rows per table, with lineage columns | Used by `load_bronze.py` |
 | `src/bronze/json_to_rows.py` | Turns one JSON file into Bronze rows for its table, with lineage columns | Used by `load_bronze.py` |
 | `src/bronze/load_bronze.py` | Loads one export (FIT and JSON) into Delta tables, skips exports already loaded, and logs each load | `data/bronze/<table>/` |
 | `src/bronze/verify_bronze.py` | Checks that the row key is unique in every Bronze table | Printed report |
+
+### Silver
+
+| Script | Purpose | Output |
+|---|---|---|
+| `src/silver/time_model.py` | Calculates each day's offset from UTC, adds local time to readings, and rebuilds shortened monitoring times | Used by `build_silver.py` |
+| `src/silver/build_silver.py` | Builds the Silver tables from Bronze, replacing them on every run. In progress: `daily_wellness`, `stress`, `respiration`, `hrv_values`, `sleep_levels` and `monitoring`, with local times only | `data/silver/<table>/` |
+
+Run the tests with `.venv/bin/python -m pytest`.
 
 ### Reconnaissance
 

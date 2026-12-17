@@ -2,3 +2,4 @@ fitparse==1.2.0
 garmin-fit-sdk==21.221.0
 pyspark==4.1.1
 delta-spark==4.3.1
+pytest==9.2.0
