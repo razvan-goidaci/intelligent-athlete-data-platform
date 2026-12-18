@@ -57,6 +57,7 @@ Monitoring, stress, respiration, sleep and HRV are not activities. Their offset 
 - **Trade-off accepted:** a single offset per day is wrong for part of a day on which the offset changes: travel days and the two summer-time switches each year. Durations are unaffected, because they come from UTC times. Only the day a few hours of readings are assigned to can be wrong, on a few days a year. The coach reasons mainly about amounts and quality (how much was slept, how much was trained), not exact clock times, so this error is accepted to keep Silver simple.
 - **A reading in no window:** its offset, local time and local date stay null, and the problem is logged in the quality table (`no_offset`).
 - **A reading in two windows:** it is assigned to the earlier day, and the overlap is logged in the quality table.
+- **Days without times:** 76 of the 1,106 wellness days have none of the three time fields. Their offset stays null, and no reading can be assigned to them.
 
 ### Reconstructed times
 
@@ -93,6 +94,20 @@ In `monitoring`, after removing fully identical copies, 356,554 rows remain. Of 
 3. **Same time and type, different values:** the copy from the file written later is kept, and each conflict is logged in the quality table. "Written later" means the later `file_id.time_created`, joined through `_source_path`. If two files have the same `time_created`, the one with the larger `_source_path` is kept, so every rebuild makes the same choice.
 
 The rules apply to monitoring rows with reconstructed `timestamp_16` times as well, once Silver has rebuilt those times.
+
+**Added while building (18 December 2026):**
+
+- **Monitoring rows are compared by kind.** 1,692,181 of the 1,717,174 monitoring rows have no `activity_type`, and a row usually holds one kind of measurement and leaves the other fields empty. Compared by time and activity type only, a heart rate and an ascent at the same second would count as copies, and 447,816 rows would be dropped. Silver therefore adds a `kind` column naming the fields that are filled in, such as `heart_rate` or `ascent+descent`, and treats rows as copies only when the time, activity type and kind are all equal. This drops 40,718 rows.
+- **Empty monitoring rows are dropped.** 28,314 rows hold a timestamp but none of the measurement fields. They are used to rebuild the times of the rows around them, and then removed.
+- **Third tie rule.** In about 420 cases, rows of the same time and kind but with different values come from the same file, so neither the file date nor the path can decide. The row with the larger `_message_index` is kept, so every rebuild makes the same choice. 415 of the rows dropped this way hold an ascent or descent, nearly always written directly next to the kept one and not consistently smaller or larger. They may be separate measurements within one second; the source does not document this, and the loss is accepted.
+
+| Silver table | Bronze rows | Silver rows |
+|---|---:|---:|
+| `stress` | 1,458,399 | 1,458,398 |
+| `respiration` | 1,466,586 | 1,466,584 |
+| `hrv_values` | 92,056 | 90,271 |
+| `sleep_levels` | 21,190 | 20,769 |
+| `monitoring` | 1,717,174 | 1,669,140 |
 
 ## Decision: missing values
 

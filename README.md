@@ -42,7 +42,8 @@ Place the export at `data/raw/GarminExport.zip`, then run scripts from the repos
 | Script | Purpose | Output |
 |---|---|---|
 | `src/silver/time_model.py` | Calculates each day's offset from UTC, adds local time to readings, and rebuilds shortened monitoring times | Used by `build_silver.py` |
-| `src/silver/build_silver.py` | Builds the Silver tables from Bronze, replacing them on every run. In progress: `daily_wellness`, `stress`, `respiration`, `hrv_values`, `sleep_levels` and `monitoring`, with local times only | `data/silver/<table>/` |
+| `src/silver/duplicates.py` | Numbers the copies of a reading so that the one from the latest file is kept, and labels what each monitoring row measures | Used by `build_silver.py` |
+| `src/silver/build_silver.py` | Builds the Silver tables from Bronze, replacing them on every run. In progress: `daily_wellness`, `stress`, `respiration`, `hrv_values`, `sleep_levels` and `monitoring`, with local times and without duplicates | `data/silver/<table>/` |
 
 Run the tests with `.venv/bin/python -m pytest`.
 
