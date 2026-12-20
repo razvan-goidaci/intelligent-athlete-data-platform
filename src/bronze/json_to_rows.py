@@ -17,6 +17,7 @@ def json_to_rows(path, export_sha256, loaded_at):
     rows = defaultdict(list)
     table_name = ""
 
+    # find the table from the file name
     for candidate_table in JSON_TABLE_PATTERNS:
 
         pattern = JSON_TABLE_PATTERNS[candidate_table]
@@ -31,15 +32,18 @@ def json_to_rows(path, export_sha256, loaded_at):
     with open(path) as file:
         data = json.load(file)
 
+    # this file wraps its records in one extra level
     if table_name == "summarized_activities":
         data = data[0]["summarizedActivitiesExport"]
 
     for record_index, record in enumerate(data):
 
+        # hydration is out of scope
         record.pop("hydration", None)
 
         defined_fields = {}
 
+        # leave out empty objects, which have no fields to store
         for field_name, value in record.items():
             if value != {}:
                 defined_fields[field_name] = value

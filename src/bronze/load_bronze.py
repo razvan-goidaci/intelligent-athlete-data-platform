@@ -42,6 +42,7 @@ if __name__ == "__main__":
     json_files = sorted(JSON_DIR.glob("*.json"))
     export_sha256 = file_sha256(EXPORT_ZIP)
 
+    # stop if this export was already loaded
     if DeltaTable.isDeltaTable(spark, LOAD_LOG_PATH):
 
         log = spark.read.format("delta").load(LOAD_LOG_PATH)
@@ -52,6 +53,7 @@ if __name__ == "__main__":
             spark.stop()
             sys.exit()
 
+    # remove rows left by an earlier load of this export that failed
     for table_name in all_tables:
         table_path = str(BRONZE_PATH / table_name)
 
@@ -60,6 +62,7 @@ if __name__ == "__main__":
 
     files_with_errors = 0
 
+    # FIT files, in batches to limit memory
     for start in range(0, len(fit_files), BATCH_SIZE):
         batch_files = fit_files[start: start + BATCH_SIZE]
 
@@ -81,6 +84,7 @@ if __name__ == "__main__":
     print()
 
     rows_by_table = defaultdict(list)
+    # JSON files, all at once
     json_files_count = 0
 
     for json_file in json_files:
@@ -96,6 +100,7 @@ if __name__ == "__main__":
     append_tables(spark, rows_by_table)
 
 
+    # written last, so a logged export is a complete one
     log_row = {
         "export_sha256": export_sha256,
         "loaded_at": load_time,

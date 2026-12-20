@@ -22,16 +22,21 @@ def add_wellness_offset(wellness):
     return wellness
  
 def add_local_time(readings, time_column, days):
-    """Return the readings with UTC time, offset, local time and local date, using the wellness day each one falls in."""
+    """Return the readings with UTC time, offset, local time and local date, using the wellness day each one falls in, and a day_count of the days it matched."""
     time = F.col(time_column)
+    # put each reading next to every day it fits in
     condition = (time >= F.col("window_start_utc")) & (time < F.col("window_end_utc"))
     days = days.select("window_start_utc", "window_end_utc", "offset_minutes")
 
     joined = readings.join(F.broadcast(days), condition, "left")
+    # keep the earliest day, and count how many matched
     matches = Window.partitionBy("_source_path", "_message_index").orderBy("window_start_utc")
+    all_matches = Window.partitionBy("_source_path", "_message_index")
     joined = joined.withColumn("match_number", F.row_number().over(matches))
+    joined = joined.withColumn("day_count", F.max("match_number").over(all_matches))
     joined = joined.filter(F.col("match_number") == 1)
 
+    # shift the UTC time by the day's offset
     joined = joined.withColumnRenamed(time_column, "time_utc")
     local_seconds = F.unix_timestamp("time_utc") + F.col("offset_minutes") * 60
     joined = joined.withColumn("time_local", F.timestamp_seconds(local_seconds))
@@ -45,14 +50,18 @@ def rebuild_monitoring_time(monitoring):
     """Return the monitoring rows with a full time for every row, and whether it was rebuilt."""
     in_file = Window.partitionBy("_source_path").orderBy("_message_index")
 
+    # last 16 bits of the time, which every row has
     fit_seconds = F.unix_timestamp("timestamp") - FIT_EPOCH
     low = F.coalesce(F.pmod(fit_seconds, F.lit(65536)), F.col("timestamp_16"))
     monitoring = monitoring.withColumn("low", low)
+    # seconds since the previous row, also when the 16 bits start again from 0
     step = F.pmod(F.col("low") - F.lag("low").over(in_file), F.lit(65536))
     monitoring = monitoring.withColumn("step", F.when(F.col("timestamp").isNull(), step).otherwise(0))
+    # a block is one row with a full time and the rows after it without one
     block = F.count("timestamp").over(in_file)
     monitoring = monitoring.withColumn("block", block)
 
+    # full time = start of the block plus the seconds since then
     in_block = Window.partitionBy("_source_path", "block").orderBy("_message_index")
     block_start = F.unix_timestamp(F.first("timestamp").over(in_block))
     steps_so_far = F.sum("step").over(in_block)

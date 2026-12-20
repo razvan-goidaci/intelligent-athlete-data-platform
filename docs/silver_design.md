@@ -117,6 +117,17 @@ Silver **never fills gaps**. A missing value stays null, and the reason is logge
 - **Where filling happens:** in Gold, where each use can choose and document its own method.
 - **Earlier decisions applied here:** heart rate 0 means a missed reading and becomes null with a reason. Stress values −1, −2 and 0 mean no valid reading and are stored as a status, not as a stress level.
 
+**Added while building (18 December 2026):** the status is the column `stress_status` in `stress`. The meanings of −1 and −2 are taken by analogy with `hsa_stress_data` and are not confirmed for this message (see `docs/data_dictionary.md`).
+
+| `stress_level_value` in Bronze | `stress_status` | Readings |
+|---|---|---:|
+| 1 to 100 | `valid` | 1,154,936 |
+| −2 | `excess_motion` | 168,045 |
+| −1 | `off_wrist` | 132,698 |
+| 0 | `no_reading` | 2,719 |
+
+In `monitoring`, 4,505 heart rates of 0 became null.
+
 ## Decision: what an activity is
 
 `summarizedActivities` is the **master list of activities**: 748 activities. FIT details are attached to the 740 that have a FIT file.
@@ -210,6 +221,28 @@ Every problem Silver finds is logged as one row in `quality_issues`. This is the
 | `export_sha256` | the export the row came from |
 
 The fixed lists are completed while building; every value added is documented here.
+
+**Added while building (20 December 2026):**
+
+- **Problems with a whole row.** For dropped copies, empty rows and readings that fit two days, `column_name` and `original_value` are null, because the problem is not in one field. The original row can be found in Bronze through `source_path` and `source_index`.
+- **New type `empty_record`:** a monitoring row with a time but no measurement.
+- **Identical or conflicting copies.** A dropped copy is compared with the kept one on its measurement fields. If they are equal, it is logged as `duplicate_identical` and no information is lost; otherwise it is logged as `duplicate_conflict`.
+- **Days without times** are logged as `not_recorded`, not as `no_offset`: the export has no times for them, while `no_offset` means that a reading falls outside every day. Their `event_time_utc` is null.
+- **Order of the checks.** Overlapping days are logged for every reading, before copies are removed. Missing values and missing offsets are logged for the kept rows only.
+
+Problems logged for the six tables built so far:
+
+| `issue_type` | `action` | Rows |
+|---|---|---:|
+| `no_valid_reading` | `stored_as_status` | 303,462 |
+| `empty_record` | `dropped` | 28,314 |
+| `duplicate_identical` | `dropped` | 13,515 |
+| `duplicate_conflict` | `kept_later_file` | 8,414 |
+| `missed_reading` | `set_null` | 4,505 |
+| `offset_overlap` | `assigned_earlier_day` | 1,030 |
+| `not_recorded` | `set_null` | 76 |
+| `no_offset` | `set_null` | 17 |
+| **Total** | | **359,333** |
 
 ## Notes for later layers
 

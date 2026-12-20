@@ -3,7 +3,7 @@ Intelligent data platform for data quality analysis, anomaly detection, and athl
 
 This is a bachelor thesis project, using a personal Garmin export as its case study. The export is personal health data and is not included in this repository.
 
-**Status:** source-data reconnaissance is complete, and the Bronze layer is being built.
+**Status:** source-data reconnaissance is complete, the Bronze layer is complete, and the Silver layer is being built.
 
 ## Setup
 
@@ -42,8 +42,10 @@ Place the export at `data/raw/GarminExport.zip`, then run scripts from the repos
 | Script | Purpose | Output |
 |---|---|---|
 | `src/silver/time_model.py` | Calculates each day's offset from UTC, adds local time to readings, and rebuilds shortened monitoring times | Used by `build_silver.py` |
-| `src/silver/duplicates.py` | Numbers the copies of a reading so that the one from the latest file is kept, and labels what each monitoring row measures | Used by `build_silver.py` |
-| `src/silver/build_silver.py` | Builds the Silver tables from Bronze, replacing them on every run. In progress: `daily_wellness`, `stress`, `respiration`, `hrv_values`, `sleep_levels` and `monitoring`, with local times and without duplicates | `data/silver/<table>/` |
+| `src/silver/duplicates.py` | Numbers the copies of a reading so that the one from the latest file is kept, marks copies whose values differ from the kept one, and labels what each monitoring row measures | Used by `build_silver.py` |
+| `src/silver/missing_values.py` | Empties values that are not measurements: heart rate 0 and the stress codes, which are kept as a status | Used by `build_silver.py` |
+| `src/silver/quality_issues.py` | Turns the rows with a problem into rows of the `quality_issues` table | Used by `build_silver.py` |
+| `src/silver/build_silver.py` | Builds the Silver tables from Bronze, replacing them on every run. In progress: `daily_wellness`, `stress`, `respiration`, `hrv_values`, `sleep_levels` and `monitoring`, plus `quality_issues`, which lists every problem found in them | `data/silver/<table>/` |
 
 Run the tests with `.venv/bin/python -m pytest`.
 

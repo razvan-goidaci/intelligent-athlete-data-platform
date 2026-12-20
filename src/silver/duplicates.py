@@ -6,6 +6,7 @@ def number_copies(readings, key_columns, files):
     files = files.select("_source_path", "time_created")
 
     joined = readings.join(files, "_source_path", "left")
+    # later file first; path and position decide when files have the same time
     matches = Window.partitionBy(key_columns).orderBy(F.col("time_created").desc(), F.col("_source_path").desc(), F.col("_message_index").desc())
     joined = joined.withColumn("copy_number", F.row_number().over(matches))
 
@@ -24,3 +25,12 @@ def add_kind(monitoring, value_columns):
     monitoring = monitoring.withColumn("kind", kind)
 
     return monitoring
+
+def mark_identical(numbered, key_columns, value_columns):
+    """Return the numbered copies with an identical column: true where the values are the same as those of the kept copy."""
+    copies = Window.partitionBy(key_columns).orderBy(F.col("copy_number"))
+    row_values = F.struct(*value_columns)
+    # copy 1 is the kept one, so its values are placed next to every copy
+    kept_row_values = F.first(row_values).over(copies)
+
+    return numbered.withColumn("identical", kept_row_values.eqNullSafe(row_values))

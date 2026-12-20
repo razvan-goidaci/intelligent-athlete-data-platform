@@ -54,6 +54,7 @@ def file_to_rows(path, export_sha256, loaded_at):
     """Return {table_name: [row, row, ...]} for one FIT file."""
     messages_in_order = []
 
+    # collects the messages in file order, with their position
     def collect_message(mesg_num, message):
         messages_in_order.append((len(messages_in_order), mesg_num, message))
 
@@ -87,6 +88,7 @@ def file_to_rows(path, export_sha256, loaded_at):
             "_export_sha256": export_sha256
         })
 
+    # skip messages that Garmin does not define or Bronze does not keep
     for index, mesg_num, message in messages_in_order:
 
         if mesg_num not in Profile["messages"]:
@@ -100,6 +102,7 @@ def file_to_rows(path, export_sha256, loaded_at):
         field_types = FIELD_TYPES[mesg_num]
         defined_fields = {}
 
+        # keep defined fields only, so each column has one type: named values as text, numeric types as numbers
         for field_name, value in message.items():
             if isinstance(field_name,str) and field_name != "developer_fields":
                 field_type = field_types.get(field_name)
