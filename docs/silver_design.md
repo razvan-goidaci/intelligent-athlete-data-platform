@@ -136,6 +136,16 @@ In `monitoring`, 4,505 heart rates of 0 became null.
 - **Activities without FIT:** 8 activities have no FIT file. Seven, in March 2025, have no manufacturer and fall on the days of the 7 GPX files in the export; they are full indoor-length sessions of 85 to 105 minutes. The athlete believes they were manually imported from an indoor-training app, which fits the evidence but is not confirmed. The eighth is a July 2026 road ride recorded on the Edge head unit, whose FIT file is missing for an unknown reason.
 - **Why this list:** all 8 are real workouts. With FIT as the master list they would disappear, and training load on those days would be too low. It also matches the time decision, which takes activity offsets from `summarizedActivities`.
 
+**Added while building (21 December 2026):**
+
+- **One link rule instead of two.** An activity is linked to the session that starts at most 60 seconds from it. On this export the result is the same as exact match first and tolerance second: 740 sessions, each linked to a different activity, 739 at the same second and one 13 seconds apart.
+- **Session columns** are attached with the prefix `fit_`, because both sources have columns with the same name. `fit__source_path` is the linked FIT file.
+- **Laps and records** are linked to their activity through the FIT file and get its `activityId` and offset. All 3,942 laps and 2,682,496 records are linked. 60 FIT activities have no lap messages. No file has two laps or two records at the same time, so there are no copies to remove.
+- **Heart rate 0** in 23 records becomes null and is logged, as in `monitoring`.
+- **Activities without FIT** are logged as `no_fit_file` with the action `kept_without_fit`.
+- **Hydration** is out of scope, so `waterEstimated` and `waterConsumed` are dropped.
+- **Units differ between the two sources, and are not converted yet.** Compared with the FIT session, the JSON distance and elevation gain are 100 times larger, the duration 1,000 times larger, the average speed 10 times smaller, and the calories 4.19 times larger, which fits centimetres, milliseconds, tenths of the speed and kilojoules. Whether Silver converts them is still to be decided.
+
 ## Decision: sleep
 
 Sleep data comes at three grains and becomes three tables: nights, sleep-stage intervals and naps.
@@ -228,9 +238,10 @@ The fixed lists are completed while building; every value added is documented he
 - **New type `empty_record`:** a monitoring row with a time but no measurement.
 - **Identical or conflicting copies.** A dropped copy is compared with the kept one on its measurement fields. If they are equal, it is logged as `duplicate_identical` and no information is lost; otherwise it is logged as `duplicate_conflict`.
 - **Days without times** are logged as `not_recorded`, not as `no_offset`: the export has no times for them, while `no_offset` means that a reading falls outside every day. Their `event_time_utc` is null.
+- **New type `no_fit_file` (21 December 2026)**, with the action `kept_without_fit`: an activity that has no FIT file.
 - **Order of the checks.** Overlapping days are logged for every reading, before copies are removed. Missing values and missing offsets are logged for the kept rows only.
 
-Problems logged for the six tables built so far:
+Problems logged for the nine tables built so far (21 December 2026):
 
 | `issue_type` | `action` | Rows |
 |---|---|---:|
@@ -238,11 +249,12 @@ Problems logged for the six tables built so far:
 | `empty_record` | `dropped` | 28,314 |
 | `duplicate_identical` | `dropped` | 13,515 |
 | `duplicate_conflict` | `kept_later_file` | 8,414 |
-| `missed_reading` | `set_null` | 4,505 |
+| `missed_reading` | `set_null` | 4,528 |
 | `offset_overlap` | `assigned_earlier_day` | 1,030 |
 | `not_recorded` | `set_null` | 76 |
 | `no_offset` | `set_null` | 17 |
-| **Total** | | **359,333** |
+| `no_fit_file` | `kept_without_fit` | 8 |
+| **Total** | | **359,364** |
 
 ## Notes for later layers
 

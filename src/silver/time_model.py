@@ -8,6 +8,14 @@ from spark_session import create_spark
 
 FIT_EPOCH = 631065600
 
+def add_local_columns(rows):
+    """Return the rows with local time and local date, from their time_utc and offset_minutes."""
+    local_seconds = F.unix_timestamp("time_utc") + F.col("offset_minutes") * 60
+    rows = rows.withColumn("time_local", F.timestamp_seconds(local_seconds))
+    rows = rows.withColumn("date_local",  F.to_date("time_local"))
+
+    return rows
+
 def add_wellness_offset(wellness):
     """Return the wellness days with UTC start, UTC end and offset in minutes.""" 
 
@@ -38,9 +46,7 @@ def add_local_time(readings, time_column, days):
 
     # shift the UTC time by the day's offset
     joined = joined.withColumnRenamed(time_column, "time_utc")
-    local_seconds = F.unix_timestamp("time_utc") + F.col("offset_minutes") * 60
-    joined = joined.withColumn("time_local", F.timestamp_seconds(local_seconds))
-    joined = joined.withColumn("date_local",  F.to_date("time_local"))
+    joined = add_local_columns(joined)
     
     joined = joined.drop("window_start_utc", "window_end_utc", "match_number")
 

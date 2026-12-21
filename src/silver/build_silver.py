@@ -9,6 +9,7 @@ from time_model import add_local_time, add_wellness_offset, rebuild_monitoring_t
 from duplicates import number_copies, add_kind, mark_identical
 from missing_values import clean_heart_rate, clean_stress
 from quality_issues import make_issues, make_row_issues
+from activities import add_activity_time, link_sessions, add_activity_id
 
 READING_TABLES = [
     # (Bronze table, its time column, Silver table, its value columns)
@@ -35,8 +36,54 @@ MONITORING_VALUES = [
     "descent",
 ]
 
+ACTIVITY_TABLES = [
+    # (Bronze table, its time column, Silver table)
+    ("lap", "start_time", "activity_laps"),
+    ("record", "timestamp", "activity_records"),
+]
+
 if __name__ == "__main__":
     spark = create_spark()
+
+    # one small table per problem type, combined at the end
+    issues = []
+
+    # activities, each with its FIT session if there is one
+    activities = spark.read.format("delta").load("data/bronze/summarized_activities")
+    sessions = spark.read.format("delta").load("data/bronze/session")
+    # hydration is out of scope
+    activities = activities.drop("waterEstimated", "waterConsumed")
+
+    activities = add_activity_time(activities)
+    activities_complete = link_sessions(activities, sessions)
+
+    activities_complete.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save("data/silver/activities")
+
+    saved = spark.read.format("delta").load("data/silver/activities")
+    print(f"activities: {saved.count()}")
+
+    # activities without a FIT file
+    activities_null_issue = activities_complete.filter(F.col("fit__source_path").isNull())
+    activities_null_issue = activities_null_issue.withColumnRenamed("_record_index", "_message_index")
+    issues.append(make_issues(activities_null_issue, "activities", "fit__source_path", "no_fit_file", "kept_without_fit"))
+
+    # laps and records, linked to their activity by FIT file
+    for bronze_table, time_column, silver_table in ACTIVITY_TABLES:
+        rows = spark.read.format("delta").load(f"data/bronze/{bronze_table}")
+
+        rows_linked = add_activity_id(rows, time_column, activities_complete)
+
+        # log missed heart rates before emptying them
+        if bronze_table == "record":
+            rows_zero_hr = rows_linked.filter(F.col("heart_rate") == 0)
+            issues.append(make_issues(rows_zero_hr, "activity_records", "heart_rate", "missed_reading", "set_null"))
+
+            rows_linked = clean_heart_rate(rows_linked)
+
+        rows_linked.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(f"data/silver/{silver_table}")
+
+        saved = spark.read.format("delta").load(f"data/silver/{silver_table}")
+        print(f"{silver_table}: {saved.count()}")
 
     # wellness days, used to find each reading's offset
     wellness = spark.read.format("delta").load("data/bronze/daily_wellness")
@@ -47,9 +94,6 @@ if __name__ == "__main__":
     print(f"daily_wellness: {saved.count()}")
 
     file_id = spark.read.format("delta").load("data/bronze/file_id")
-
-    # one small table per problem type, combined at the end
-    issues = []
 
     # days without times, given the columns make_issues needs
     days_no_time = days.filter(F.col("offset_minutes").isNull())

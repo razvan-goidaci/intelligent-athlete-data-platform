@@ -43,9 +43,10 @@ Place the export at `data/raw/GarminExport.zip`, then run scripts from the repos
 |---|---|---|
 | `src/silver/time_model.py` | Calculates each day's offset from UTC, adds local time to readings, and rebuilds shortened monitoring times | Used by `build_silver.py` |
 | `src/silver/duplicates.py` | Numbers the copies of a reading so that the one from the latest file is kept, marks copies whose values differ from the kept one, and labels what each monitoring row measures | Used by `build_silver.py` |
+| `src/silver/activities.py` | Adds UTC and local time to activities, attaches each one's FIT session by start time, and links laps and records to their activity | Used by `build_silver.py` |
 | `src/silver/missing_values.py` | Empties values that are not measurements: heart rate 0 and the stress codes, which are kept as a status | Used by `build_silver.py` |
 | `src/silver/quality_issues.py` | Turns the rows with a problem into rows of the `quality_issues` table | Used by `build_silver.py` |
-| `src/silver/build_silver.py` | Builds the Silver tables from Bronze, replacing them on every run. In progress: `daily_wellness`, `stress`, `respiration`, `hrv_values`, `sleep_levels` and `monitoring`, plus `quality_issues`, which lists every problem found in them | `data/silver/<table>/` |
+| `src/silver/build_silver.py` | Builds the Silver tables from Bronze, replacing them on every run. In progress: `activities`, `activity_laps`, `activity_records`, `daily_wellness`, `stress`, `respiration`, `hrv_values`, `sleep_levels` and `monitoring`, plus `quality_issues`, which lists every problem found in them | `data/silver/<table>/` |
 
 Run the tests with `.venv/bin/python -m pytest`.
 
