@@ -2,6 +2,38 @@ from pyspark.sql import functions as F
 
 from time_model import add_local_columns
 
+UNIT_DIVISORS = {
+    # JSON column: the number to divide it by to get the FIT unit
+    "distance": 100,
+    "elevationGain": 100,
+    "elevationLoss": 100,
+    "maxElevation": 100,
+    "minElevation": 100,
+    "poolLength": 100,
+    "avgStrokeDistance": 100,
+    "duration": 1000,
+    "elapsedDuration": 1000,
+    "movingDuration": 1000,
+    **{f"hrTimeInZone_{zone}": 1000 for zone in range(7)},
+    **{f"powerTimeInZone_{zone}": 1000 for zone in range(8)},
+    "avgSpeed": 0.1,
+    "maxSpeed": 0.1,
+    "avgGradeAdjustedSpeed": 0.1,
+    "avgStrideLength": 0.1,
+    "avgVerticalOscillation": 0.1,
+    "calories": 4.19,
+    "bmrCalories": 4.19,
+}
+
+
+def convert_units(activities):
+    """Return the activities with the JSON values converted to the units of the FIT files."""
+    for column_name, divisor in UNIT_DIVISORS.items():
+        activities = activities.withColumn(column_name, F.col(column_name) / divisor)
+
+    return activities
+
+
 def add_activity_time(activities):
     """Return the activities with UTC time, offset in minutes, local time and local date."""
     time_utc = F.col("startTimeGmt").cast("long")

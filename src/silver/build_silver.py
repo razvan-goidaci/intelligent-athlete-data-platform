@@ -9,7 +9,8 @@ from time_model import add_local_time, add_wellness_offset, rebuild_monitoring_t
 from duplicates import number_copies, add_kind, mark_identical
 from missing_values import clean_heart_rate, clean_stress
 from quality_issues import make_issues, make_row_issues
-from activities import add_activity_time, link_sessions, add_activity_id
+from activities import add_activity_time, link_sessions, add_activity_id, convert_units
+from sleep import prepare_naps, prepare_nights, add_days_offset
 
 READING_TABLES = [
     # (Bronze table, its time column, Silver table, its value columns)
@@ -17,6 +18,7 @@ READING_TABLES = [
     ("respiration_rate", "timestamp", "respiration", ["respiration_rate"]),
     ("hrv_value", "timestamp", "hrv_values", ["value"]),
     ("sleep_level", "timestamp", "sleep_levels", ["sleep_level"]),
+    ("hrv_status_summary", "timestamp", "hrv_summaries", ["last_night_average", "last_night_5_min_high", "weekly_average", "status", "baseline_low_upper", "baseline_balanced_lower", "baseline_balanced_upper"]),
 ]
 
 MONITORING_VALUES = [
@@ -42,6 +44,13 @@ ACTIVITY_TABLES = [
     ("record", "timestamp", "activity_records"),
 ]
 
+PERFORMANCE_TABLES = [
+    # (table, its date column, its key columns, its value columns)
+    ("vo2_max", "calendarDate", ["activityId"], ["calendarDate", "timestampGmt", "sport", "subSport", "vo2MaxValue"]),
+    ("max_met", "calendarDate", ["calendarDate", "updateTimestamp", "maxMetCategory"], ["sport", "subSport", "vo2MaxValue", "maxMet", "calibratedData", "fitnessAge"]),
+    ("fitness_age", "asOfDateGmt", ["asOfDateGmt"], ["currentBioAge", "biometricVo2Max", "rhr", "bmi"]),
+]
+
 if __name__ == "__main__":
     spark = create_spark()
 
@@ -55,6 +64,7 @@ if __name__ == "__main__":
     activities = activities.drop("waterEstimated", "waterConsumed")
 
     activities = add_activity_time(activities)
+    activities = convert_units(activities)
     activities_complete = link_sessions(activities, sessions)
 
     activities_complete.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save("data/silver/activities")
@@ -101,6 +111,35 @@ if __name__ == "__main__":
     days_no_time = days_no_time.withColumn("time_utc", F.lit(None).cast("timestamp"))
     issues.append(make_issues(days_no_time, "daily_wellness", "offset_minutes", "not_recorded", "set_null"))
 
+    # sleep nights and naps, both from the same Bronze table
+    sleep = spark.read.format("delta").load("data/bronze/sleep")
+    sleep_clean = prepare_nights(sleep)
+    sleep_clean = add_days_offset(sleep_clean, days)
+
+    sleep_clean.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save("data/silver/sleep_nights")
+    saved = spark.read.format("delta").load("data/silver/sleep_nights")
+    print(f"sleep_nights: {saved.count()}")
+
+    naps = prepare_naps(sleep)
+    naps = add_days_offset(naps, days)
+
+    naps.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save("data/silver/sleep_naps")
+    saved = spark.read.format("delta").load("data/silver/sleep_naps")
+    print(f"sleep_naps: {saved.count()}")
+
+    # records without a night or a nap
+    sleep_issues = sleep.filter((F.col("calendarDate").isNull()) & (F.col("napList").isNull()))
+    sleep_issues = sleep_issues.withColumnRenamed("_record_index", "_message_index")
+    sleep_issues = sleep_issues.withColumn("time_utc", F.lit(None).cast("timestamp"))
+
+    issues.append(make_row_issues(sleep_issues, "sleep_nights", "placeholder_record", "dropped"))
+
+    # nights without a REM value
+    sleep_rem_issue = sleep_clean.filter(F.col("remSleepSeconds").isNull())
+    sleep_rem_issue = sleep_rem_issue.withColumnRenamed("_record_index", "_message_index")
+
+    issues.append(make_issues(sleep_rem_issue, "sleep_nights", "remSleepSeconds", "not_recorded", "set_null"))
+
     for bronze_name, time_column, silver_table, value_columns in READING_TABLES:
         readings = spark.read.format("delta").load(f"data/bronze/{bronze_name}")
         readings_local = add_local_time(readings, time_column, days)
@@ -131,6 +170,12 @@ if __name__ == "__main__":
             issues.append(make_issues(readings_stress_issues, "stress", "stress_level_value", "no_valid_reading", "stored_as_status"))
 
             readings_unique = clean_stress(readings_unique)
+
+        # log nights without an HRV average
+        if bronze_name == "hrv_status_summary":
+            hrv_night_issue = readings_unique.filter(F.col("last_night_average").isNull())
+            issues.append(make_issues(hrv_night_issue, "hrv_summaries", "last_night_average", "not_recorded", "set_null"))
+
         readings_unique.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(f"data/silver/{silver_table}")
 
         # readings outside every day
@@ -186,6 +231,32 @@ if __name__ == "__main__":
 
     saved = spark.read.format("delta").load("data/silver/monitoring")
     print(f"monitoring: {saved.count()}")
+
+    # Garmin's own estimates, which belong to a date and need no offset
+    for table, date_column, key_columns, value_columns in PERFORMANCE_TABLES:
+        readings = spark.read.format("delta").load(f"data/bronze/{table}")
+
+        readings = readings.withColumnRenamed("_record_index", "_message_index")
+        readings = readings.withColumn("time_utc", F.lit(None).cast("timestamp"))
+        readings = readings.withColumn("date_local", F.to_date(date_column))
+
+        readings_numbered = number_copies(readings, key_columns, file_id)
+        readings_marked = mark_identical(readings_numbered, key_columns, value_columns)
+
+        readings_copies = readings_marked.filter(F.col("copy_number") > 1)
+        identical = readings_copies.filter(F.col("identical") == True)
+        non_identical = readings_copies.filter(F.col("identical") == False)
+
+        issues.append(make_row_issues(identical, table, "duplicate_identical", "dropped"))
+        issues.append(make_row_issues(non_identical, table, "duplicate_conflict", "kept_later_file"))
+
+        readings_clean = readings_marked.filter(F.col("copy_number") == 1)
+        readings_clean = readings_clean.drop("copy_number", "identical", "time_utc")
+        readings_clean = readings_clean.withColumnRenamed("_message_index", "_record_index")
+
+        readings_clean.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(f"data/silver/{table}")
+        saved = spark.read.format("delta").load(f"data/silver/{table}")
+        print(f"{table}: {saved.count()}")
 
     # combine all problems into one table
     issues_table = issues[0]

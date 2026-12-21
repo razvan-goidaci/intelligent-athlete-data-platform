@@ -144,7 +144,8 @@ In `monitoring`, 4,505 heart rates of 0 became null.
 - **Heart rate 0** in 23 records becomes null and is logged, as in `monitoring`.
 - **Activities without FIT** are logged as `no_fit_file` with the action `kept_without_fit`.
 - **Hydration** is out of scope, so `waterEstimated` and `waterConsumed` are dropped.
-- **Units differ between the two sources, and are not converted yet.** Compared with the FIT session, the JSON distance and elevation gain are 100 times larger, the duration 1,000 times larger, the average speed 10 times smaller, and the calories 4.19 times larger, which fits centimetres, milliseconds, tenths of the speed and kilojoules. Whether Silver converts them is still to be decided.
+- **One set of units.** The JSON columns use other units than the FIT session, so Silver converts them to the FIT units: distances, elevations and pool length divided by 100 (metres), durations and zone times by 1,000 (seconds), speeds, stride length and vertical oscillation by 0.1, and calories by 4.19 (kilocalories). The factors were found by comparing both sources, not taken from Garmin documentation. After conversion, the typical ratio between the two sources is 1 for every pair compared. For distance, durations, speeds, stride length and calories, it is 1 in nearly all activities; for elevation, some activities still differ, which is a disagreement between the sources and not a unit problem.
+- **Not converted:** `maxVerticalSpeed`, `avgVerticalSpeed` and `caloriesConsumed` have no FIT column to compare with, so they keep their original units.
 
 ## Decision: sleep
 
@@ -184,6 +185,28 @@ The JSON sleep records contain 60 naps in their `napList`: 57 inside 54 dated ni
 
 `sleep_level` becomes `sleep_levels`, one row per interval. Because some nights were recorded in more than one sleep file, the duplicate rules apply to it as well.
 
+**Added while building (21 December 2026):**
+
+- **Offset by date.** Nights and naps carry their own `calendarDate`, so their offset is taken from the wellness day with that date instead of from the UTC window. Both ways give the same day for all 989 nights and 60 naps, and every record has an offset.
+- **Time of a night:** `time_utc` is the wake-up time, because its local date equals `calendarDate` for every night. The start is kept in `sleep_start_utc`.
+- **Nights without REM.** `remSleepSeconds` is empty for 13 nights. The other stages of those nights add up to the whole night to within a minute, and the export never holds a 0 for REM, so the empty value probably means that no REM sleep was measured. This is an inference, so the value stays null and is logged as `not_recorded`.
+
+## Decision: HRV summaries and performance tables
+
+Decided and built on 21 December 2026.
+
+- **HRV summaries** have a UTC timestamp and follow the same steps as the other readings. All 1,019 are kept. 26 local dates have more than one summary, usually hours apart; they are separate records and not copies, so choosing one per night is left to Gold. `last_night_average` is empty in 35 summaries, logged as `not_recorded`.
+- **VO2 Max, Max MET and fitness age** are Garmin estimates that belong to a date. They get a `date_local` but no offset or UTC time.
+- **What counts as a copy:** the same `activityId` in `vo2_max`; the same date, `updateTimestamp` and category in `max_met`; the same date in `fitness_age`. Copies appear only across export files. JSON files have no creation time, so the copy with the larger `_source_path` is kept. All 4 copies found are identical to the kept row.
+- **Several Max MET estimates per date** are kept when their `updateTimestamp` differs.
+
+| Silver table | Bronze rows | Silver rows |
+|---|---:|---:|
+| `hrv_summaries` | 1,019 | 1,019 |
+| `vo2_max` | 32 | 31 |
+| `max_met` | 429 | 426 |
+| `fitness_age` | 358 | 358 |
+
 ## Decision: Silver tables
 
 Silver keeps each source at its own grain. It cleans, standardizes, checks and links rows, but does not aggregate, combine different subjects into one table, fill values or compute features; those belong in Gold. Two sources are merged only when they describe the same thing at the same grain.
@@ -200,14 +223,12 @@ Silver keeps each source at its own grain. It cleans, standardizes, checks and l
 | `sleep_levels` | one sleep-stage interval | `sleep_level` |
 | `sleep_naps` | one nap | `napList` inside `sleep` |
 | `hrv_values` | one HRV reading | `hrv_value` |
-| `hrv_summaries` | one nightly HRV summary | `hrv_status_summary` |
+| `hrv_summaries` | one HRV summary, sometimes several per night | `hrv_status_summary` |
 | `daily_wellness` | one day | `daily_wellness` |
-| `vo2_max` | one estimate | `vo2_max` |
-| `max_met` | one estimate | `max_met` |
-| `fitness_age` | one record | `fitness_age` |
+| `vo2_max` | one estimate for one activity | `vo2_max` |
+| `max_met` | one estimate per date, update time and category | `max_met` |
+| `fitness_age` | one estimate per date | `fitness_age` |
 | `quality_issues` | one problem found in one field of one source row | written by the Silver build |
-
-The grain of `vo2_max`, `max_met` and `fitness_age` is provisional and is checked against their columns when they are built.
 
 **Used while building, not copied:** `file_id`, for choosing the copy from the file written later.
 
@@ -241,20 +262,21 @@ The fixed lists are completed while building; every value added is documented he
 - **New type `no_fit_file` (21 December 2026)**, with the action `kept_without_fit`: an activity that has no FIT file.
 - **Order of the checks.** Overlapping days are logged for every reading, before copies are removed. Missing values and missing offsets are logged for the kept rows only.
 
-Problems logged for the nine tables built so far (21 December 2026):
+Problems logged for all 15 data tables (21 December 2026). `impossible_value` is not built yet:
 
 | `issue_type` | `action` | Rows |
 |---|---|---:|
 | `no_valid_reading` | `stored_as_status` | 303,462 |
 | `empty_record` | `dropped` | 28,314 |
-| `duplicate_identical` | `dropped` | 13,515 |
+| `duplicate_identical` | `dropped` | 13,519 |
 | `duplicate_conflict` | `kept_later_file` | 8,414 |
 | `missed_reading` | `set_null` | 4,528 |
 | `offset_overlap` | `assigned_earlier_day` | 1,030 |
-| `not_recorded` | `set_null` | 76 |
+| `not_recorded` | `set_null` | 124 |
 | `no_offset` | `set_null` | 17 |
+| `placeholder_record` | `dropped` | 11 |
 | `no_fit_file` | `kept_without_fit` | 8 |
-| **Total** | | **359,364** |
+| **Total** | | **359,427** |
 
 ## Notes for later layers
 
