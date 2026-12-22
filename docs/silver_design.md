@@ -305,6 +305,32 @@ Problems logged for all 15 data tables (22 December 2026):
 | `no_fit_file` | `kept_without_fit` | 8 |
 | **Total** | | **655,617** |
 
+## Verification
+
+Run on 22 December 2026 with `src/silver/verify_silver.py`, after a full build. All checks passed.
+
+- **Every Bronze row is accounted for.** For each of the 14 Silver tables built from one Bronze table, the Bronze rows equal the Silver rows plus the rows logged in `quality_issues` as removed (action `dropped` or `kept_later_file`). The one exception is explained: the 3 undated sleep records that hold only naps are not nights and are not removed, because their naps are in `sleep_naps`.
+- **Naps:** the 60 naps inside the Bronze `napList`s equal the 60 rows of `sleep_naps`.
+- **No duplicates left:** no Silver table has two rows with the same key (for example `activityId`, or `time_utc`, `activity_type` and `kind` in `monitoring`).
+- **Every cleaning rule was applied:** no heart rate of 0, no heart rate outside 25–250 bpm, no foot speed above 13 m/s, and no stress or respiration code is left in Silver.
+
+| Silver table | Bronze rows | Silver rows | Logged as removed |
+|---|---:|---:|---:|
+| `activities` | 748 | 748 | 0 |
+| `activity_laps` | 3,942 | 3,942 | 0 |
+| `activity_records` | 2,682,496 | 2,682,496 | 0 |
+| `daily_wellness` | 1,106 | 1,106 | 0 |
+| `sleep_nights` | 1,003 | 989 | 11, plus 3 records holding only naps |
+| `stress` | 1,458,399 | 1,458,398 | 1 |
+| `respiration` | 1,466,586 | 1,466,584 | 2 |
+| `hrv_values` | 92,056 | 90,271 | 1,785 |
+| `sleep_levels` | 21,190 | 20,769 | 421 |
+| `hrv_summaries` | 1,019 | 1,019 | 0 |
+| `monitoring` | 1,717,174 | 1,669,140 | 48,034 |
+| `vo2_max` | 32 | 31 | 1 |
+| `max_met` | 429 | 426 | 3 |
+| `fitness_age` | 358 | 358 | 0 |
+
 ## Notes for later layers
 
 - **Monitoring totals:** the per-type monitoring rows hold running totals, not readings for one interval. Adding them up across time would count the same steps many times. `duration_min` equals the minutes since midnight UTC in the example inspected, which suggests the totals count from the start of the day; this is an inference.

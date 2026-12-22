@@ -3,7 +3,7 @@ Intelligent data platform for data quality analysis, anomaly detection, and athl
 
 This is a bachelor thesis project, using a personal Garmin export as its case study. The export is personal health data and is not included in this repository.
 
-**Status:** source-data reconnaissance is complete, the Bronze layer is complete, and all Silver tables and quality checks are built; the Silver verification is still to come.
+**Status:** source-data reconnaissance is complete, the Bronze layer is complete, and the Silver layer is built and verified.
 
 ## Setup
 
@@ -49,6 +49,7 @@ Place the export at `data/raw/GarminExport.zip`, then run scripts from the repos
 | `src/silver/impossible_values.py` | Defines the limits for values that cannot be real (heart rate, speed on foot) and empties those values | Used by `build_silver.py` |
 | `src/silver/quality_issues.py` | Turns the rows with a problem into rows of the `quality_issues` table | Used by `build_silver.py` |
 | `src/silver/build_silver.py` | Builds the Silver tables from Bronze, replacing them on every run. The 15 data tables cover activities, daily wellness, sleep, HRV, stress, respiration, monitoring and Garmin's performance estimates; `quality_issues` lists the problems found in them | `data/silver/<table>/` |
+| `src/silver/verify_silver.py` | Checks that every Bronze row is in Silver or logged as removed, that no Silver table has duplicate keys, and that every cleaning rule was applied | Printed report |
 
 Run the tests with `.venv/bin/python -m pytest`.
 
