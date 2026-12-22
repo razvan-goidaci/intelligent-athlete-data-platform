@@ -7,10 +7,11 @@ from pyspark.sql import functions as F
 
 from time_model import add_local_time, add_wellness_offset, rebuild_monitoring_time
 from duplicates import number_copies, add_kind, mark_identical
-from missing_values import clean_heart_rate, clean_stress
+from missing_values import clean_heart_rate, clean_stress, clean_respiration
 from quality_issues import make_issues, make_row_issues
 from activities import add_activity_time, link_sessions, add_activity_id, convert_units
 from sleep import prepare_naps, prepare_nights, add_days_offset
+from impossible_values import heart_rate_impossible, foot_speed_impossible, set_null_where
 
 READING_TABLES = [
     # (Bronze table, its time column, Silver table, its value columns)
@@ -89,6 +90,19 @@ if __name__ == "__main__":
             issues.append(make_issues(rows_zero_hr, "activity_records", "heart_rate", "missed_reading", "set_null"))
 
             rows_linked = clean_heart_rate(rows_linked)
+
+            # log heart rates that cannot be real before emptying them
+            rows_hr_impossible = rows_linked.filter(heart_rate_impossible())
+            issues.append(make_issues(rows_hr_impossible, "activity_records", "heart_rate", "impossible_value", "set_null"))
+
+            rows_linked = set_null_where(rows_linked, "heart_rate", heart_rate_impossible())
+
+            # the same for speeds too fast to be on foot
+            for speed_column in ["enhanced_speed", "speed"]:
+                rows_speed_impossible = rows_linked.filter(foot_speed_impossible(speed_column))
+                issues.append(make_issues(rows_speed_impossible, "activity_records", speed_column, "impossible_value", "set_null"))
+
+                rows_linked = set_null_where(rows_linked, speed_column, foot_speed_impossible(speed_column))
 
         rows_linked.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(f"data/silver/{silver_table}")
 
@@ -171,6 +185,13 @@ if __name__ == "__main__":
 
             readings_unique = clean_stress(readings_unique)
 
+        # log invalid respiration rate values before emptying them
+        if bronze_name == "respiration_rate":
+            readings_respiration_issues = readings_unique.filter(F.col("respiration_rate") <= 0)
+            issues.append(make_issues(readings_respiration_issues, "respiration", "respiration_rate", "no_valid_reading", "stored_as_status"))
+
+            readings_unique = clean_respiration(readings_unique)
+
         # log nights without an HRV average
         if bronze_name == "hrv_status_summary":
             hrv_night_issue = readings_unique.filter(F.col("last_night_average").isNull())
@@ -227,6 +248,13 @@ if __name__ == "__main__":
     issues.append(make_issues(monitoring_offset_issue, "monitoring", "offset_minutes", "no_offset", "set_null"))
 
     monitoring_unique = clean_heart_rate(monitoring_unique)
+
+    # log heart rates that cannot be real before emptying them
+    monitoring_hr_impossible = monitoring_unique.filter(heart_rate_impossible())
+    issues.append(make_issues(monitoring_hr_impossible, "monitoring", "heart_rate", "impossible_value", "set_null"))
+
+    monitoring_unique = set_null_where(monitoring_unique, "heart_rate", heart_rate_impossible())
+
     monitoring_unique.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save("data/silver/monitoring")
 
     saved = spark.read.format("delta").load("data/silver/monitoring")

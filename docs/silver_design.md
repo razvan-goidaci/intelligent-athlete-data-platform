@@ -128,6 +128,32 @@ Silver **never fills gaps**. A missing value stays null, and the reason is logge
 
 In `monitoring`, 4,505 heart rates of 0 became null.
 
+**Added while building (22 December 2026):** respiration has the same kind of codes as stress, and here Garmin's official profile documents them for the message itself (see `docs/data_dictionary.md`). They are handled the same way: the value becomes null and the column `respiration_status` keeps the reason. `-3`, documented as invalid, does not occur in this export but is covered for later exports.
+
+| `respiration_rate` in Bronze | `respiration_status` | Readings |
+|---|---|---:|
+| above 0 | `valid` | 1,170,431 |
+| −1 | `off_wrist` | 218,874 |
+| −2 | `large_motion` | 50,642 |
+| 0 | `no_reading` | 26,637 |
+| −3 | `invalid` | 0 |
+
+## Decision: impossible values
+
+Decided and built on 22 December 2026.
+
+A value that cannot be a real measurement becomes null and is logged as `impossible_value` with the action `set_null`, with its original value. Only physical limits are used, not limits for what is unusual for this athlete: an unusual value can be real, and judging it belongs to fault detection, not to Silver.
+
+| Rule | Limit | Applies to | Source | Values found |
+|---|---|---|---|---:|
+| Heart rate | outside 25–250 bpm | `monitoring`, `activity_records` | the physiologically plausible range used to clean wearable heart-rate data by Anmella et al. (2023), *JMIR mHealth and uHealth* 11:e45405, doi:10.2196/45405 | 0 |
+| Speed on foot | above 13 m/s, for running, treadmill running, walking and hiking | `enhanced_speed` and `speed` in `activity_records` | the fastest measured human sprint, about 12.3–12.4 m/s (Bolt, 100 m, Berlin 2009; Čoh et al. 2018, *Kinesiology*), with a margin of about 5% | 37 |
+
+- **Heart rate:** the lowest values in this export are 30 in monitoring and 29 in records, so nothing is outside the range. A stricter lower limit of 30 was considered and rejected: values just under 30 are possible for a resting athlete, and no source supports it.
+- **Speed on foot:** all 37 values, from 13.4 to 22.4 m/s, come from one running activity, whose session summary does not show them. They are most likely GPS errors in the records. The fastest foot speed left is 12.7 m/s.
+- **Why rules that find nothing are kept:** they protect later exports, and fault detection will check whether injected faults are caught.
+- **No limits** for power, temperature, altitude, cycling speed or respiration during exercise. Their highest values (1,100 W, 45 °C on the device, 30.5 m/s on a mountain bike, 55 breaths per minute) are high but possible, or have no clear physical limit.
+
 ## Decision: what an activity is
 
 `summarizedActivities` is the **master list of activities**: 748 activities. FIT details are attached to the 740 that have a FIT file.
@@ -262,11 +288,11 @@ The fixed lists are completed while building; every value added is documented he
 - **New type `no_fit_file` (21 December 2026)**, with the action `kept_without_fit`: an activity that has no FIT file.
 - **Order of the checks.** Overlapping days are logged for every reading, before copies are removed. Missing values and missing offsets are logged for the kept rows only.
 
-Problems logged for all 15 data tables (21 December 2026). `impossible_value` is not built yet:
+Problems logged for all 15 data tables (22 December 2026):
 
 | `issue_type` | `action` | Rows |
 |---|---|---:|
-| `no_valid_reading` | `stored_as_status` | 303,462 |
+| `no_valid_reading` | `stored_as_status` | 599,615 |
 | `empty_record` | `dropped` | 28,314 |
 | `duplicate_identical` | `dropped` | 13,519 |
 | `duplicate_conflict` | `kept_later_file` | 8,414 |
@@ -274,9 +300,10 @@ Problems logged for all 15 data tables (21 December 2026). `impossible_value` is
 | `offset_overlap` | `assigned_earlier_day` | 1,030 |
 | `not_recorded` | `set_null` | 124 |
 | `no_offset` | `set_null` | 17 |
+| `impossible_value` | `set_null` | 37 |
 | `placeholder_record` | `dropped` | 11 |
 | `no_fit_file` | `kept_without_fit` | 8 |
-| **Total** | | **359,427** |
+| **Total** | | **655,617** |
 
 ## Notes for later layers
 

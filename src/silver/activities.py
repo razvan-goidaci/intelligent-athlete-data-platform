@@ -63,6 +63,7 @@ def add_activity_id(rows, time_column, activities):
     activities = activities.select(
         F.col("fit__source_path").alias("_source_path"),
         F.col("activityId"),
+        F.col("activityType"),
         F.col("offset_minutes"),
     )
 

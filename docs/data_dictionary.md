@@ -171,6 +171,19 @@ Of 1,458,399 stress values, 132,698 are `-1`, 168,045 are `-2` and 2,719 are `0`
 
 Stress is a Garmin-derived score, which Garmin describes as based on heart-rate variability. It is supporting data, not ground truth.
 
+### `respiration_rate`
+
+Breathing-rate readings, in breaths per minute.
+
+| Field | Observed type | Observed range | Role |
+|---|---|---:|---|
+| `timestamp` | datetime | Monitoring timestamp | Core temporal field |
+| `respiration_rate` | float | -2–48.66 | Supporting |
+
+Of the 1,466,584 readings left after duplicate removal in Silver, 218,874 are `-1`, 50,642 are `-2` and 26,637 are `0`: about one in five is not a breathing rate. Unlike for stress, Garmin's official profile documents the codes for this message itself: the raw field is "Breaths * 100 /min, -300 indicates invalid, -200 indicates large motion, -100 indicates off wrist". After the scale of 100, these are `-3`, `-2` and `-1`. No `-3` occurs in this export. The profile documents no meaning for `0`.
+
+**Working interpretation:** `-1` is off wrist and `-2` large motion, as documented. `0` is taken to mean no valid reading, which is an inference. Silver stores all of them as a status, not as a rate.
+
 ### Type `49`: sleep
 
 Type `49` is not defined in Garmin's official profile, but its contents identify it as sleep data. Every file is one of two kinds:

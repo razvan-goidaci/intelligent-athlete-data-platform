@@ -14,3 +14,11 @@ def clean_stress(stress):
     stress_clean = stress_labeled.withColumn("stress_level_value", F.when(stress_level > 0, stress_level))
 
     return stress_clean
+
+def clean_respiration(respiration):
+    """Return the respiration readings with a respiration_status column, and with values that are not a breathing rate (-1, -2, -3 and 0) replaced by null."""
+    respiration_rate = F.col("respiration_rate")
+    respiration_labeled = respiration.withColumn("respiration_status", F.when(respiration_rate == -1, "off_wrist").when(respiration_rate == -2, "large_motion").when(respiration_rate == 0, "no_reading").when(respiration_rate == -3, "invalid").otherwise("valid"))
+    respiration_clean = respiration_labeled.withColumn("respiration_rate", F.when(respiration_rate > 0, respiration_rate))
+
+    return respiration_clean
