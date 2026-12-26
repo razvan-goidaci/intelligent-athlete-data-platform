@@ -331,6 +331,61 @@ Run on 22 December 2026 with `src/silver/verify_silver.py`, after a full build. 
 | `max_met` | 429 | 426 | 3 |
 | `fitness_age` | 358 | 358 | 0 |
 
+## Data-quality report
+
+Produced on 26 December 2026 with `src/silver/quality_report.py`, which summarizes `quality_issues` into four tables written as CSV files to `data/reports/` (local, not in the repository). This section answers RQ1 for this export: which problems occur, how often, and what Silver did about them. Monthly counts are part of the report but are not published here, because they show when the device was worn; they are analysed in the thesis.
+
+### Where the problems come from
+
+| Source | Issue types | Issues | Share |
+|---|---|---:|---:|
+| Device | `no_valid_reading`, `empty_record`, `missed_reading`, `impossible_value` | 632,494 | 96.5% |
+| Export | `duplicate_identical`, `duplicate_conflict`, `placeholder_record`, `no_fit_file` | 21,952 | 3.3% |
+| Time model | `offset_overlap`, `no_offset` | 1,047 | 0.2% |
+| Missing in the source | `not_recorded` | 124 | 0.02% |
+| **Total** | | **655,617** | |
+
+Device-side gaps dominate: the stress and respiration codes alone are 599,615 issues, 91.5% of all. They mark readings the device could not take (off wrist, too much motion), so they make the data incomplete rather than wrong, provided they are read as codes and not as values.
+
+### How heavily each table is affected
+
+Issues per 100 Bronze rows (a row can carry more than one issue):
+
+| Table | Issues | Bronze rows | Per 100 rows |
+|---|---:|---:|---:|
+| `stress` | 303,837 | 1,458,399 | 20.83 |
+| `respiration` | 296,529 | 1,466,586 | 20.22 |
+| `daily_wellness` | 76 | 1,106 | 6.87 |
+| `hrv_summaries` | 35 | 1,019 | 3.43 |
+| `vo2_max` | 1 | 32 | 3.13 |
+| `monitoring` | 52,834 | 1,717,174 | 3.08 |
+| `sleep_nights` | 24 | 1,003 | 2.39 |
+| `sleep_levels` | 422 | 21,190 | 1.99 |
+| `hrv_values` | 1,788 | 92,056 | 1.94 |
+| `activities` | 8 | 748 | 1.07 |
+| `max_met` | 3 | 429 | 0.70 |
+| `activity_records` | 60 | 2,682,496 | 0.00 |
+
+The ranking by share matches the ranking by count at the top: stress and respiration are the most affected both in absolute numbers and relative to their size. Activity data is the cleanest.
+
+### What Silver did
+
+| Outcome | Actions | Issues |
+|---|---|---:|
+| Kept as a status | `stored_as_status` | 599,615 |
+| Row removed | `dropped`, `kept_later_file` | 50,258 |
+| Value emptied | `set_null` | 4,706 |
+| Only flagged | `assigned_earlier_day`, `kept_without_fit` | 1,038 |
+
+Of the 50,258 removed rows, 49,844 carried no information that is not still in Silver: 28,314 empty monitoring rows, 13,519 copies identical to a kept row, and 11 placeholder records. Only the 8,414 conflicting copies involved a choice between different values; that choice follows a fixed rule (the later file wins), and Bronze keeps every original value, reachable through `source_path` and `source_index`.
+
+### What each problem would do if left in
+
+- **Codes read as values** (stress −1 and −2, respiration −1 and −2): averages would come out too low, so the athlete would look less stressed, and breathe more slowly, than measured.
+- **Duplicates:** counts and sums would be higher than real, for example steps or readings per day.
+- **Wrong offset or day:** data would be assigned to the wrong day, which affects every per-day measure the coach uses, such as daily load or sleep and recovery.
+- **GPS jumps:** maximum speed and best pace would be faked, and an interval detector could find efforts that did not happen.
+
 ## Notes for later layers
 
 - **Monitoring totals:** the per-type monitoring rows hold running totals, not readings for one interval. Adding them up across time would count the same steps many times. `duration_min` equals the minutes since midnight UTC in the example inspected, which suggests the totals count from the start of the day; this is an inference.

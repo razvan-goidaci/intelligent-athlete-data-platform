@@ -49,6 +49,7 @@ Place the export at `data/raw/GarminExport.zip`, then run scripts from the repos
 | `src/silver/impossible_values.py` | Defines the limits for values that cannot be real (heart rate, speed on foot) and empties those values | Used by `build_silver.py` |
 | `src/silver/quality_issues.py` | Turns the rows with a problem into rows of the `quality_issues` table | Used by `build_silver.py` |
 | `src/silver/build_silver.py` | Builds the Silver tables from Bronze, replacing them on every run. The 15 data tables cover activities, daily wellness, sleep, HRV, stress, respiration, monitoring and Garmin's performance estimates; `quality_issues` lists the problems found in them | `data/silver/<table>/` |
+| `src/silver/quality_report.py` | Summarizes `quality_issues` by type, by table (per 100 rows), by outcome and by month | CSV files in `data/reports/` |
 | `src/silver/verify_silver.py` | Checks that every Bronze row is in Silver or logged as removed, that no Silver table has duplicate keys, and that every cleaning rule was applied | Printed report |
 
 Run the tests with `.venv/bin/python -m pytest`.
