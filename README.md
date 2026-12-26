@@ -3,7 +3,7 @@ Intelligent data platform for data quality analysis, anomaly detection, and athl
 
 This is a bachelor thesis project, using a personal Garmin export as its case study. The export is personal health data and is not included in this repository.
 
-**Status:** source-data reconnaissance is complete, the Bronze layer is complete, and the Silver layer is built and verified.
+**Status:** source-data reconnaissance is complete, the Bronze layer is complete, the Silver layer is built and verified, and the Gold layer is designed.
 
 ## Setup
 
@@ -71,3 +71,4 @@ Run the tests with `.venv/bin/python -m pytest`.
 - [Data dictionary](docs/data_dictionary.md)
 - [Bronze layer design](docs/bronze_design.md)
 - [Silver layer design](docs/silver_design.md)
+- [Gold layer design](docs/gold_design.md)
